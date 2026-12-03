@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <title>注册 - 体育小程序</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 420px; margin: 60px auto; padding: 0 20px; }
+    h2 { text-align: center; }
+    select, input, button { width: 100%; padding: 10px; margin: 8px 0; box-sizing: border-box; font-size: 15px; }
+    button { background: #3b82f6; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+    .msg { color: #16a34a; text-align: center; }
+    .msg.error { color: #e11; }
+    .link { text-align: center; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h2>体育小程序 · 注册</h2>
+  <select id="role">
+    <option value="teacher">老师</option>
+    <option value="parent">家长</option>
+  </select>
+  <input id="username" placeholder="用户名">
+  <input id="password" type="password" placeholder="密码">
+  <input id="password2" type="password" placeholder="确认密码">
+  <input id="phone" placeholder="手机号">
+  <button onclick="register()">注册</button>
+  <p class="msg" id="msg"></p>
+  <div class="link"><a href="login.html">返回登录</a></div>
+
+  <script>
+    async function register() {
+      const role = document.getElementById('role').value;
+      const username = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
+      const password2 = document.getElementById('password2').value;
+      if (password !== password2) {
+        alert('两次密码不一致');   // 弹窗提醒
+        document.getElementById('msg').innerText = '两次密码不一致';
+        document.getElementById('msg').className = 'msg error';   // 错误用红色
+        return;
+      }
+      const phone = document.getElementById('phone').value;
+      const res = await fetch('/user/register?username=' + username + '&password=' + password + '&phone=' + phone + '&role=' + role, { method: 'POST' });
+      const msg = await res.text();   // 后端返回文字,如"注册成功"或"用户名已存在"
+      const msgEl = document.getElementById('msg');
+      msgEl.innerText = msg;
+      msgEl.className = msg === '注册成功' ? 'msg' : 'msg error';   // 成功绿,失败红
+      if (msg === '注册成功') {
+        alert('注册成功,去登录吧');
+        location.href = 'login.html';
+      }
+    }
+  </script>
+</body>
+</html>

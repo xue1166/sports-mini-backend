@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <title>家长课表 - 体育小程序</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 700px; margin: 20px auto; padding: 0 20px; }
+    .card { border: 1px solid #ddd; border-radius: 6px; padding: 16px; margin: 16px 0; }
+    .card h3 { margin-top: 0; }
+    table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+    th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; font-size: 14px; }
+    th { background: #f3f4f6; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+    button { padding: 8px; background: #3b82f6; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h2>我的孩子课表</h2>
+    <button onclick="logout()">退出登录</button>
+  </div>
+  <p>当前家长:<b id="who"></b></p>
+  <p>我的ID:<b id="myId"></b> <span style="color:#888">(老师添加孩子时要填这个 ID,把数字告诉老师)</span></p>
+
+  <div class="card">
+    <h3>孩子所在班级的课表</h3>
+    <table id="scheduleTable"></table>
+  </div>
+
+  <div class="card">
+    <h3>咨询老师(电话)</h3>
+    <table id="teacherTable"></table>
+  </div>
+
+  <script>
+    const me = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!me || !me.token) { location.href = 'login.html'; }
+    document.getElementById('who').innerText = me.name || me.username;
+    document.getElementById('myId').innerText = me.id;   // 显示自己的 ID
+    const parentId = me.id;   // 家长自己的 id
+
+    function logout() { localStorage.removeItem('user'); location.href = 'login.html'; }
+
+    async function loadSchedule() {
+      // userId 和 parentId 都用家长自己的 id,后端验证"只能看自己"
+      const res = await fetch('/parent/' + parentId + '/schedule', { headers: { 'Authorization': 'Bearer ' + me.token } });
+      const text = await res.text();
+      const list = text ? JSON.parse(text) : null;
+      let html = '<tr><th>ID</th><th>课程</th><th>地点</th><th>时间</th></tr>';
+      if (!list || list.length === 0) {
+        html += '<tr><td colspan="4">还没有课表(老师还没把你孩子加进班级)</td></tr>';
+      } else {
+        list.forEach(c => {
+          html += '<tr><td>' + c.id + '</td><td>' + c.className + '</td><td>' + (c.location || '') + '</td><td>' + (c.classTime || '').replace('T', ' ') + '</td></tr>';
+        });
+      }
+      document.getElementById('scheduleTable').innerHTML = html;
+    }
+
+    async function loadTeachers() {
+      const res = await fetch('/user/teacher', { headers: { 'Authorization': 'Bearer ' + me.token } });
+      const list = await res.json();
+      let html = '<tr><th>用户名</th><th>姓名</th><th>电话</th></tr>';
+      list.forEach(u => {
+        html += '<tr><td>' + u.username + '</td><td>' + (u.name || '') + '</td><td>' + (u.phone || '未填写') + '</td></tr>';
+      });
+      document.getElementById('teacherTable').innerHTML = html;
+    }
+
+    loadSchedule();
+    loadTeachers();
+  </script>
+</body>
+</html>

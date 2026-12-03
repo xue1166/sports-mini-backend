@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>体育小程序</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 0; background: #f5f5f5; min-height: 100vh; }
+    .page { padding: 12px 16px 72px; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+    .top h2 { margin: 0; font-size: 18px; }
+    .card { background: #fff; border: 1px solid #eee; border-radius: 8px; padding: 14px; margin: 12px 0; }
+    .card h3 { margin-top: 0; font-size: 15px; }
+    input, button { padding: 8px; margin: 4px; font-size: 14px; border: 1px solid #ddd; border-radius: 4px; }
+    button { background: #3b82f6; color: #fff; border: none; cursor: pointer; }
+    button.del { background: #ef4444; }
+    button.edit { background: #f59e0b; }
+    .msg { color: #16a34a; min-height: 18px; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .video-card { background: #fff; border: 1px solid #eee; border-radius: 8px; overflow: hidden; }
+    .video-card video { width: 100%; display: block; background: #000; }
+    .video-card .info { padding: 10px; }
+    .video-card .title { font-size: 14px; margin-bottom: 6px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+    th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; font-size: 13px; }
+    th { background: #f3f4f6; }
+    a { color: #3b82f6; }
+    .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; max-width: 480px; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid #eee; }
+    .bottom-nav .tab { flex: 1; text-align: center; padding: 12px 0; font-size: 14px; color: #888; cursor: pointer; }
+    .bottom-nav .tab.active { color: #3b82f6; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <!-- ========== 主页:视频 ========== -->
+  <div id="page-home" class="page">
+    <div class="top">
+      <h2>体育小程序</h2>
+      <div id="userArea"></div>
+    </div>
+
+    <div class="card" id="uploadCard" style="display:none">
+      <h3>上传视频(老师)</h3>
+      <input id="vTitle" placeholder="视频标题(如 篮球运球教学)">
+      <input id="vFile" type="file" accept="video/*">
+      <button onclick="uploadVideo()">上传</button>
+      <p class="msg" id="uploadMsg"></p>
+    </div>
+
+    <div class="card">
+      <h3>优秀视频 <span style="color:#888" id="vCount"></span></h3>
+      <div class="grid" id="videoGrid"></div>
+    </div>
+  </div>
+
+  <!-- ========== 个人中心 ========== -->
+  <div id="page-mine" class="page" style="display:none">
+    <div class="top"><h2>个人中心</h2></div>
+
+    <!-- 老师:班级管理 -->
+    <div id="teacherPanel" style="display:none">
+      <div class="card">
+        <h3>新建班级</h3>
+        <input id="cName" placeholder="课程名(如 篮球)">
+        <input id="cLoc" placeholder="地点(如 操场)">
+        <input id="cTime" type="datetime-local">
+        <input id="cLead" type="number" placeholder="提前提醒分钟(如 30)">
+        <button id="classBtn" onclick="saveClass()">创建班级</button>
+        <button onclick="resetClassForm()">清空</button>
+        <p class="msg" id="classMsg"></p>
+      </div>
+      <div class="card">
+        <h3>班级列表(共 <span id="classCount"></span> 个)</h3>
+        <table id="classTable"></table>
+      </div>
+    </div>
+
+    <!-- 家长:课表 -->
+    <div id="parentPanel" style="display:none">
+      <div class="card">
+        <h3>我的孩子课表</h3>
+        <p style="font-size:13px;color:#888">我的ID:<b id="myId"></b> (老师添加孩子时要填这个)</p>
+        <table id="scheduleTable"></table>
+      </div>
+      <div class="card">
+        <h3>我的孩子考勤</h3>
+        <div id="attArea"></div>
+      </div>
+      <div class="card">
+        <h3>咨询老师(电话)</h3>
+        <table id="teacherTable"></table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 底部导航 ========== -->
+  <div class="bottom-nav">
+    <div class="tab active" id="tab-home" onclick="switchTab('home')">主页</div>
+    <div class="tab" id="tab-mine" onclick="switchTab('mine')">个人中心</div>
+  </div>
+
+  <script>
+    // 当前登录用户(没登录就是 null)
+    const me = JSON.parse(localStorage.getItem('user') || 'null');
+    const isTeacher = me && me.role === 'teacher';
+    const userId = me ? me.id : null;
+
+    // ===== 底部导航切换 =====
+    function switchTab(name) {
+      document.getElementById('page-home').style.display = name === 'home' ? 'block' : 'none';
+      document.getElementById('page-mine').style.display = name === 'mine' ? 'block' : 'none';
+      document.getElementById('tab-home').className = 'tab' + (name === 'home' ? ' active' : '');
+      document.getElementById('tab-mine').className = 'tab' + (name === 'mine' ? ' active' : '');
+      if (name === 'mine') {
+        if (!me || !me.token) { location.href = 'login.html'; return; }   // 没登录/没token → 去登录
+        if (isTeacher) loadClasses(); else { loadSchedule(); loadAttendance(); loadTeachers(); }
+      }
+    }
+
+    function logout() { localStorage.removeItem('user'); location.href = 'login.html'; }
+
+    // ===== 主页:视频 =====
+    async function uploadVideo() {
+      const title = document.getElementById('vTitle').value;
+      const fileInput = document.getElementById('vFile');
+      if (!title) { document.getElementById('uploadMsg').innerText = '请填标题'; return; }
+      if (!fileInput.files.length) { document.getElementById('uploadMsg').innerText = '请选视频文件'; return; }
+      const form = new FormData();
+      form.append('file', fileInput.files[0]);
+      form.append('title', title);
+      const res = await fetch('/video/upload', { method: 'POST', headers: { 'Authorization': 'Bearer ' + me.token }, body: form });
+      document.getElementById('uploadMsg').innerText = await res.text();
+      document.getElementById('vTitle').value = '';
+      fileInput.value = '';
+      loadVideos();
+    }
+
+    async function loadVideos() {
+      const res = await fetch('/video/list');
+      const list = await res.json();
+      document.getElementById('vCount').innerText = '共 ' + list.length + ' 个';
+      let html = '';
+      list.forEach(v => {
+        html += '<div class="video-card">' +
+          '<video controls preload="metadata" src="/uploads/' + v.filename + '"></video>' +
+          '<div class="info">' +
+          '<div class="title">' + v.title + '</div>' +
+          (isTeacher ? '<button class="del" onclick="delVideo(' + v.id + ')">删除</button>' : '') +
+          '</div></div>';
+      });
+      document.getElementById('videoGrid').innerHTML = html;
+    }
+
+    async function delVideo(id) {
+      await fetch('/video/' + id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + me.token } });
+      loadVideos();
+    }
+
+    // ===== 个人中心:老师班级管理 =====
+    let classList = [];
+    let editClassId = null;
+
+    async function saveClass() {
+      const className = document.getElementById('cName').value;
+      const location = document.getElementById('cLoc').value;
+      const cTime = document.getElementById('cTime').value;
+      const classTime = cTime ? cTime + ':00' : null;
+      const leadMinutes = document.getElementById('cLead').value || null;
+      if (editClassId) {
+        const body = { id: editClassId, className, location, classTime, leadMinutes };
+        const res = await fetch('/class/update', { method: 'PUT', headers: {'Content-Type':'application/json', 'Authorization': 'Bearer ' + me.token}, body: JSON.stringify(body) });
+        document.getElementById('classMsg').innerText = await res.text();
+      } else {
+        const body = { className, location, classTime, leadMinutes };
+        const res = await fetch('/class/create', { method: 'POST', headers: {'Content-Type':'application/json', 'Authorization': 'Bearer ' + me.token}, body: JSON.stringify(body) });
+        document.getElementById('classMsg').innerText = await res.text();
+      }
+      resetClassForm();
+      loadClasses();
+    }
+
+    function editClass(id) {
+      const c = classList.find(x => x.id === id);
+      if (!c) return;
+      document.getElementById('cName').value = c.className || '';
+      document.getElementById('cLoc').value = c.location || '';
+      document.getElementById('cTime').value = c.classTime ? c.classTime.slice(0, 16) : '';
+      document.getElementById('cLead').value = c.leadMinutes ?? '';
+      editClassId = id;
+      document.getElementById('classBtn').innerText = '保存修改';
+      document.getElementById('classMsg').innerText = '正在修改班级 id=' + id;
+    }
+
+    function resetClassForm() {
+      editClassId = null;
+      document.getElementById('cName').value = '';
+      document.getElementById('cLoc').value = '';
+      document.getElementById('cTime').value = '';
+      document.getElementById('cLead').value = '';
+      document.getElementById('classBtn').innerText = '创建班级';
+      document.getElementById('classMsg').innerText = '';
+    }
+
+    async function loadClasses() {
+      const res = await fetch('/class/get', { headers: { 'Authorization': 'Bearer ' + me.token } });
+      classList = await res.json();
+      document.getElementById('classCount').innerText = classList.length;
+      let html = '<tr><th>序号</th><th>课程</th><th>地点</th><th>时间</th><th>提前(分)</th><th>操作</th></tr>';
+      classList.forEach((c, i) => {
+        html += '<tr><td>' + (i + 1) + '</td><td><a href="class-students.html?classId=' + c.id + '&className=' + encodeURIComponent(c.className) + '">' + c.className + '</a></td><td>' + (c.location || '') + '</td><td>' + (c.classTime || '').replace('T', ' ') + '</td><td>' + (c.leadMinutes ?? '') + '</td>' +
+          '<td><button class="edit" onclick="editClass(' + c.id + ')">修改</button> <button class="del" onclick="delClass(' + c.id + ')">删除</button></td></tr>';
+      });
+      document.getElementById('classTable').innerHTML = html;
+    }
+
+    async function delClass(id) {
+      await fetch('/class/' + id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + me.token } });
+      loadClasses();
+    }
+
+    // ===== 个人中心:家长课表 =====
+    async function loadSchedule() {
+      const res = await fetch('/parent/' + userId + '/schedule', { headers: { 'Authorization': 'Bearer ' + me.token } });
+      const text = await res.text();
+      const list = text ? JSON.parse(text) : null;
+      let html = '<tr><th>ID</th><th>课程</th><th>地点</th><th>时间</th></tr>';
+      if (!list || list.length === 0) {
+        html += '<tr><td colspan="4">还没有课表(老师还没把你孩子加进班级)</td></tr>';
+      } else {
+        list.forEach(c => {
+          html += '<tr><td>' + c.id + '</td><td>' + c.className + '</td><td>' + (c.location || '') + '</td><td>' + (c.classTime || '').replace('T', ' ') + '</td></tr>';
+        });
+      }
+      document.getElementById('scheduleTable').innerHTML = html;
+    }
+
+    async function loadAttendance() {
+      const kidsRes = await fetch('/student/parent/' + me.id, { headers: { 'Authorization': 'Bearer ' + me.token } });
+      const kids = await kidsRes.json() || [];
+      const area = document.getElementById('attArea');
+      if (kids.length === 0) {
+        area.innerHTML = '<p style="color:#888;font-size:13px">还没有孩子</p>';
+        return;
+      }
+      let html = '';
+      for (const kid of kids) {
+        const attRes = await fetch('/attendance/student/' + kid.id, { headers: { 'Authorization': 'Bearer ' + me.token } });
+        const list = await attRes.json() || [];
+        html += '<div style="margin-bottom:12px;border:1px solid #eee;border-radius:6px;padding:10px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center">' +
+          '<span style="font-weight:bold">' + kid.name + '</span>' +
+          '<button onclick="toggleAtt(' + kid.id + ')">查看考勤</button>' +
+          '</div>' +
+          '<div id="att-' + kid.id + '" style="display:none;margin-top:8px">';
+        if (list.length === 0) {
+          html += '<p style="color:#888;font-size:13px">暂无考勤记录</p>';
+        } else {
+          html += '<table><tr><th>时间</th><th>状态</th></tr>';
+          list.forEach(a => {
+            html += '<tr><td>' + (a.createTime || '').replace('T', ' ') + '</td><td>' + (a.type === 'present' ? '出勤' : '缺勤') + '</td></tr>';
+          });
+          html += '</table>';
+        }
+        html += '</div></div>';
+      }
+      area.innerHTML = html;
+    }
+
+    function toggleAtt(id) {
+      const el = document.getElementById('att-' + id);
+      el.style.display = el.style.display === 'none' ? 'block' : 'none';
+    }
+
+    async function loadTeachers() {
+      const res = await fetch('/user/teacher', { headers: { 'Authorization': 'Bearer ' + me.token } });
+      const list = await res.json();
+      let html = '<tr><th>用户名</th><th>姓名</th><th>电话</th></tr>';
+      list.forEach(u => {
+        html += '<tr><td>' + u.username + '</td><td>' + (u.name || '') + '</td><td>' + (u.phone || '未填写') + '</td></tr>';
+      });
+      document.getElementById('teacherTable').innerHTML = html;
+    }
+
+    // ===== 初始化 =====
+    (function init() {
+      const area = document.getElementById('userArea');
+      if (!me) {
+        area.innerHTML = '<a href="login.html">登录</a> <a href="register.html">注册</a>';
+      } else {
+        area.innerHTML = '<span>' + (me.name || me.username) + '</span> <button onclick="logout()">退出</button>';
+        if (isTeacher) document.getElementById('uploadCard').style.display = 'block';
+      }
+      if (me) {
+        if (isTeacher) document.getElementById('teacherPanel').style.display = 'block';
+        else {
+          document.getElementById('parentPanel').style.display = 'block';
+          document.getElementById('myId').innerText = me.id;
+        }
+      }
+      // 初始 tab(支持 #mine 直接进个人中心)
+      if (location.hash === '#mine' && me) switchTab('mine');
+      else switchTab('home');
+      loadVideos();
+    })();
+  </script>
+</body>
+</html>

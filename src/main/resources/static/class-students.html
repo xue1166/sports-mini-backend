@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <title>班级学生 - 体育小程序</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 900px; margin: 20px auto; padding: 0 20px; }
+    .card { border: 1px solid #ddd; border-radius: 6px; padding: 16px; margin: 16px 0; }
+    .card h3 { margin-top: 0; }
+    input, button { padding: 8px; margin: 4px; font-size: 14px; }
+    button { background: #3b82f6; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+    button.del { background: #ef4444; }
+    button.edit { background: #f59e0b; }
+    table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+    th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; font-size: 14px; }
+    th { background: #f3f4f6; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+    .msg { color: #16a34a; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h2><span id="className"></span>班的学生</h2>
+    <div>
+      <button onclick="location.href='index.html#mine'">返回个人中心</button>
+      <button onclick="logout()">退出登录</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>添加学生</h3>
+    <input id="sName" placeholder="姓名">
+    <input id="sAge" type="number" placeholder="年龄">
+    <input id="sPhone" placeholder="家长手机号">
+    <input id="sParentId" type="number" placeholder="家长ID(user表里的)">
+    <input id="sLevel" placeholder="水平(如 零基础)">
+    <input id="sHours" type="number" placeholder="课时数(如 10)">
+    <button id="stuBtn" onclick="saveStudent()">添加学生</button>
+    <button onclick="resetStuForm()">清空</button>
+    <p class="msg" id="stuMsg"></p>
+  </div>
+
+  <div class="card">
+    <h3>学生列表(共 <span id="stuCount"></span> 人)</h3>
+    <table id="stuTable"></table>
+  </div>
+
+  <div class="card">
+    <h3>考勤记录 <span id="attTitle" style="color:#888;font-size:13px"></span></h3>
+    <table id="attTable"></table>
+  </div>
+
+  <script>
+    // 从地址栏读班级 id 和班级名(teacher.html 点班级名跳转时带过来的)
+    const params = new URLSearchParams(location.search);
+    const classId = params.get('classId');
+    const className = params.get('className') || '';
+
+    const me = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!me || !me.token) { location.href = 'login.html'; }        // 没登录/没token回登录页
+    if (!classId) { location.href = 'teacher.html'; } // 没带班级 id 回列表页
+
+    document.getElementById('className').innerText = className;
+
+    function logout() { localStorage.removeItem('user'); location.href = 'login.html'; }
+
+    let stuList = [];      // 学生列表缓存
+    let editStuId = null;  // 正在修改的学生 id;null 表示新建
+
+    async function saveStudent() {
+      const name = document.getElementById('sName').value;
+      const age = document.getElementById('sAge').value || null;
+      const parentPhone = document.getElementById('sPhone').value;
+      const parentId = document.getElementById('sParentId').value || null;
+      const level = document.getElementById('sLevel').value;
+      const hours = document.getElementById('sHours').value || null;
+
+      if (editStuId) {   // 修改
+        const body = { id: editStuId, name, age, classId, parentPhone, parentId, level, classHours: hours };
+        const res = await fetch('/student/update', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + me.token }, body: JSON.stringify(body)
+        });
+        document.getElementById('stuMsg').innerText = await res.text();
+      } else {           // 新建(classId 固定用当前班级的)
+        const body = { name, age, classId, parentPhone, parentId, level, classHours: hours };
+        const res = await fetch('/student/create', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + me.token }, body: JSON.stringify(body)
+        });
+        document.getElementById('stuMsg').innerText = await res.text();
+      }
+      resetStuForm();
+      loadStudents();
+    }
+
+    function editStudent(id) {
+      const s = stuList.find(x => x.id === id);
+      if (!s) return;
+      document.getElementById('sName').value = s.name || '';
+      document.getElementById('sAge').value = s.age ?? '';
+      document.getElementById('sPhone').value = s.parentPhone || '';
+      document.getElementById('sParentId').value = s.parentId ?? '';
+      document.getElementById('sLevel').value = s.level || '';
+      document.getElementById('sHours').value = s.classHours ?? '';
+      editStuId = id;
+      document.getElementById('stuBtn').innerText = '保存修改';
+      document.getElementById('stuMsg').innerText = '正在修改学生 id=' + id;
+    }
+
+    function resetStuForm() {
+      editStuId = null;
+      document.getElementById('sName').value = '';
+      document.getElementById('sAge').value = '';
+      document.getElementById('sPhone').value = '';
+      document.getElementById('sParentId').value = '';
+      document.getElementById('sLevel').value = '';
+      document.getElementById('sHours').value = '';
+      document.getElementById('stuBtn').innerText = '添加学生';
+      document.getElementById('stuMsg').innerText = '';
+    }
+
+    async function loadStudents() {
+      const res = await fetch('/student/class/' + classId, { headers: { 'Authorization': 'Bearer ' + me.token } });   // 只查这个班的学生
+      stuList = await res.json();
+      document.getElementById('stuCount').innerText = stuList.length;   // 显示人数
+      let html = '<tr><th>序号</th><th>姓名</th><th>年龄</th><th>剩余课时</th><th>家长手机</th><th>家长ID</th><th>水平</th><th>考勤</th><th>操作</th></tr>';
+      stuList.forEach((s, i) => {
+        html += '<tr><td>' + (i + 1) + '</td><td>' + s.name + '</td><td>' + (s.age ?? '') + '</td><td>' + (s.classHours ?? 0) + '</td><td>' + (s.parentPhone || '') + '</td><td>' + (s.parentId ?? '') + '</td><td>' + (s.level || '') + '</td>' +
+          '<td><button onclick="attendance(' + s.id + ')">出勤</button> <button class="del" onclick="absence(' + s.id + ')">缺勤</button></td>' +
+          '<td><button onclick="showAttendance(' + s.id + ')">考勤</button> <button class="edit" onclick="editStudent(' + s.id + ')">修改</button> <button class="del" onclick="delStudent(' + s.id + ')">删除</button></td></tr>';
+      });
+      document.getElementById('stuTable').innerHTML = html;
+    }
+
+    async function delStudent(id) {
+      await fetch('/student/' + id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + me.token } });
+      loadStudents();
+    }
+
+    // 出勤:扣一节课时
+    async function attendance(id) {
+      const res = await fetch('/student/attendance/' + id, { method: 'POST', headers: { 'Authorization': 'Bearer ' + me.token } });
+      document.getElementById('stuMsg').innerText = await res.text();
+      loadStudents();
+    }
+
+    // 缺勤:课时不变
+    async function absence(id) {
+      const res = await fetch('/student/absence/' + id, { method: 'POST', headers: { 'Authorization': 'Bearer ' + me.token } });
+      document.getElementById('stuMsg').innerText = await res.text();
+      loadStudents();
+    }
+
+    // 查看某个学生的考勤记录(点学生列表里的"考勤"按钮触发)
+    async function showAttendance(studentId) {
+      const s = stuList.find(x => x.id === studentId);
+      const name = s ? s.name : ('学生' + studentId);
+      document.getElementById('attTitle').innerText = '— ' + name;
+      const res = await fetch('/attendance/student/' + studentId, { headers: { 'Authorization': 'Bearer ' + me.token } });
+      const list = await res.json() || [];
+      let html = '<tr><th>时间</th><th>状态</th></tr>';
+      if (list.length === 0) {
+        html += '<tr><td colspan="2">暂无考勤记录</td></tr>';
+      } else {
+        list.forEach(a => {
+          html += '<tr><td>' + (a.createTime || '').replace('T', ' ') + '</td><td>' + (a.type === 'present' ? '出勤' : '缺勤') + '</td></tr>';
+        });
+      }
+      document.getElementById('attTable').innerHTML = html;
+    }
+
+    loadStudents();
+    document.getElementById('attTable').innerHTML = '<tr><td style="color:#888">点学生列表里的"考勤"按钮,查看单个学生的记录</td></tr>';
+  </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <title>登录 - 体育小程序</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 420px; margin: 60px auto; padding: 0 20px; }
+    h2 { text-align: center; }
+    input, button { width: 100%; padding: 10px; margin: 8px 0; box-sizing: border-box; font-size: 15px; }
+    button { background: #3b82f6; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+    .msg { color: #e11; text-align: center; }
+    .link { text-align: center; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h2>体育小程序 · 登录</h2>
+  <input id="username" placeholder="用户名">
+  <input id="password" type="password" placeholder="密码">
+  <button onclick="login()">登录</button>
+  <p class="msg" id="msg"></p>
+  <div class="link">没有账号?<a href="register.html">去注册</a></div>
+
+  <script>
+    async function login() {
+      const username = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
+      // 调后端 /user/login,账号密码拼在地址后面
+      const res = await fetch('/user/login?username=' + username + '&password=' + password, { method: 'POST' });
+      const text = await res.text();
+      const user = text ? JSON.parse(text) : null;   // 失败时后端返回空,解析成 null
+      if (!user) {
+        document.getElementById('msg').innerText = '登录失败,用户名或密码错误';
+        return;
+      }
+      // 把登录信息存进浏览器(相当于"记住我是谁"),别的页面要用
+      localStorage.setItem('user', JSON.stringify(user));
+      // 登录后都进同一个主页(底部有"主页/个人中心"切换)
+      location.href = 'index.html';
+    }
+  </script>
+</body>
+</html>

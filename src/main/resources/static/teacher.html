@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <title>老师工作台 - 班级列表</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 900px; margin: 20px auto; padding: 0 20px; }
+    .card { border: 1px solid #ddd; border-radius: 6px; padding: 16px; margin: 16px 0; }
+    .card h3 { margin-top: 0; }
+    input, button { padding: 8px; margin: 4px; font-size: 14px; }
+    button { background: #3b82f6; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+    button.del { background: #ef4444; }
+    button.edit { background: #f59e0b; }
+    table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+    th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; font-size: 14px; }
+    th { background: #f3f4f6; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+    .msg { color: #16a34a; min-height: 18px; }
+    a { color: #3b82f6; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h2>班级列表</h2>
+    <button onclick="logout()">退出登录</button>
+  </div>
+  <p>当前用户:<b id="who"></b></p>
+
+  <div class="card">
+    <h3>新建班级</h3>
+    <input id="cName" placeholder="课程名(如 篮球)">
+    <input id="cLoc" placeholder="地点(如 操场)">
+    <input id="cTime" type="datetime-local">
+    <input id="cLead" type="number" placeholder="提前提醒分钟(如 30)">
+    <button id="classBtn" onclick="saveClass()">创建班级</button>
+    <button onclick="resetClassForm()">清空</button>
+    <p class="msg" id="classMsg"></p>
+  </div>
+
+  <div class="card">
+    <h3>班级列表(共 <span id="classCount"></span> 个) <span style="color:#888">(点班级名进班看学生)</span></h3>
+    <table id="classTable"></table>
+  </div>
+
+  <script>
+    // 从浏览器里读当前登录用户
+    const me = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!me || !me.token) { location.href = 'login.html'; }   // 没登录/没token就回登录页
+    document.getElementById('who').innerText = me.name || me.username;
+    function logout() { localStorage.removeItem('user'); location.href = 'login.html'; }
+
+    let classList = [];      // 班级列表缓存
+    let editClassId = null;  // 正在修改的班级 id;null 表示新建
+
+    async function saveClass() {
+      const className = document.getElementById('cName').value;
+      const location = document.getElementById('cLoc').value;
+      const cTime = document.getElementById('cTime').value;   // 如 "2026-11-03T18:00"
+      const classTime = cTime ? cTime + ':00' : null;          // 补上秒
+      const leadMinutes = document.getElementById('cLead').value || null;
+
+      if (editClassId) {   // 修改
+        const body = { id: editClassId, className, location, classTime, leadMinutes };
+        const res = await fetch('/class/update', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + me.token }, body: JSON.stringify(body)
+        });
+        document.getElementById('classMsg').innerText = await res.text();
+      } else {             // 新建
+        const body = { className, location, classTime, leadMinutes };
+        const res = await fetch('/class/create', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + me.token }, body: JSON.stringify(body)
+        });
+        document.getElementById('classMsg').innerText = await res.text();
+      }
+      resetClassForm();
+      loadClasses();
+    }
+
+    function editClass(id) {
+      const c = classList.find(x => x.id === id);
+      if (!c) return;
+      document.getElementById('cName').value = c.className || '';
+      document.getElementById('cLoc').value = c.location || '';
+      document.getElementById('cTime').value = c.classTime ? c.classTime.slice(0, 16) : '';
+      document.getElementById('cLead').value = c.leadMinutes ?? '';
+      editClassId = id;
+      document.getElementById('classBtn').innerText = '保存修改';
+      document.getElementById('classMsg').innerText = '正在修改班级 id=' + id;
+    }
+
+    function resetClassForm() {
+      editClassId = null;
+      document.getElementById('cName').value = '';
+      document.getElementById('cLoc').value = '';
+      document.getElementById('cTime').value = '';
+      document.getElementById('cLead').value = '';
+      document.getElementById('classBtn').innerText = '创建班级';
+      document.getElementById('classMsg').innerText = '';
+    }
+
+    async function loadClasses() {
+      const res = await fetch('/class/get', { headers: { 'Authorization': 'Bearer ' + me.token } });
+      classList = await res.json();
+      document.getElementById('classCount').innerText = classList.length;
+      let html = '<tr><th>序号</th><th>课程</th><th>地点</th><th>时间</th><th>提前(分)</th><th>操作</th></tr>';
+      classList.forEach((c, i) => {
+        html += '<tr><td>' + (i + 1) + '</td><td><a href="class-students.html?classId=' + c.id + '&className=' + encodeURIComponent(c.className) + '">' + c.className + '</a></td><td>' + (c.location || '') + '</td><td>' + (c.classTime || '').replace('T', ' ') + '</td><td>' + (c.leadMinutes ?? '') + '</td>' +
+          '<td><button class="edit" onclick="editClass(' + c.id + ')">修改</button> <button class="del" onclick="delClass(' + c.id + ')">删除</button></td></tr>';
+      });
+      document.getElementById('classTable').innerHTML = html;
+    }
+
+    async function delClass(id) {
+      await fetch('/class/' + id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + me.token } });
+      loadClasses();
+    }
+
+    loadClasses();
+  </script>
+</body>
+</html>
